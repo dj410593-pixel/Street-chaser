@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Random Facts</title>
+  <style>
+    :root { --bg:#0f1724; --card:#0b1220; --accent:#60a5fa; --muted:#94a3b8; color-scheme: dark; }
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+    body{
+      display:flex;align-items:center;justify-content:center;
+      background:linear-gradient(180deg,#071029 0%, #071c2b 100%);
+      color:#e6eef8;padding:24px;
+    }
+    .card{
+      width:100%;max-width:720px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+      border-radius:14px;padding:28px;box-shadow:0 10px 30px rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.04);
+    }
+    .title{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+    .logo{width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:700}
+    h1{font-size:1.15rem;margin:0}
+    p.lead{margin:6px 0 18px;color:var(--muted)}
+    .fact{
+      font-size:1.35rem;line-height:1.35;margin:0 0 12px;min-height:72px;
+      transition:opacity .28s ease, transform .28s ease;
+    }
+    .meta{color:var(--muted);font-size:0.9rem;margin-bottom:14px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);color:inherit;padding:10px 12px;border-radius:10px;cursor:pointer}
+    button.primary{background:var(--accent);border-color:transparent;color:#04203a;font-weight:600}
+    button:active{transform:translateY(1px)}
+    .small{font-size:0.9rem;padding:8px 10px}
+    .footer{margin-top:16px;color:var(--muted);font-size:0.85rem}
+    @media (max-width:420px){ .fact{font-size:1.05rem} .logo{width:40px;height:40px} }
+  </style>
+</head>
+<body>
+  <main class="card" role="main" aria-labelledby="title">
+    <div class="title">
+      <div class="logo" aria-hidden>RF</div>
+      <div>
+        <h1 id="title">Random Facts</h1>
+        <p class="lead">Tap "New fact" for something interesting. Offline fallback included.</p>
+      </div>
+    </div>
+
+    <article>
+      <p id="fact" class="fact" aria-live="polite">Loading a fact…</p>
+      <div id="meta" class="meta"></div>
+
+      <div class="controls">
+        <button id="newBtn" class="primary">New fact</button>
+        <button id="copyBtn" class="small">Copy</button>
+        <button id="shareBtn" class="small">Share</button>
+        <button id="toggleAuto" class="small">Auto: Off</button>
+        <label style="margin-left:auto;color:var(--muted);display:flex;align-items:center;gap:8px;font-size:0.9rem">
+          Source:
+          <select id="sourceSelect" style="background:transparent;border:1px solid rgba(255,255,255,0.04);color:inherit;padding:6px 8px;border-radius:8px;">
+            <option value="api">API (when available)</option>
+            <option value="local">Local only</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="footer">
+        Tip: press space for a new fact. The "API" uses uselessfacts.jsph.pl; if it's down the page will use local facts.
+      </div>
+    </article>
+  </main>
+
+  <script>
+    // Local fallback facts
+    const LOCAL_FACTS = [
+      "Honey never spoils — archaeologists have eaten 3,000-year-old honey found in Egyptian tombs.",
+      "There are more possible iterations of chess moves than atoms in the known universe (estimated).",
+      "Bananas are berries, but strawberries aren't.",
+      "Octopuses have three hearts and blue blood.",
+      "A day on Venus is longer than a year on Venus.",
+      "Wombat poop is cube-shaped.",
+      "Oxford University is older than the Aztec Empire.",
+      "Sharks existed before trees — sharks first appeared around 400 million years ago.",
+      "Koalas have fingerprints that are nearly indistinguishable from human ones.",
+      "The Eiffel Tower can be 15 cm taller during the summer due to thermal expansion."
+    ];
+
+    const factEl = document.getElementById('fact');
+    const metaEl = document.getElementById('meta');
+    const newBtn = document.getElementById('newBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const shareBtn = document.getElementById('shareBtn');
+    const toggleAuto = document.getElementById('toggleAuto');
+    const sourceSelect = document.getElementById('sourceSelect');
+
+    let autoInterval = null;
+    let lastFact = '';
+    let lastSource = '';
+    const API_URL = 'https://uselessfacts.jsph.pl/random.json?language=en';
+
+    function randomFrom(arr){
+      return arr[Math.floor(Math.random()*arr.length)];
+    }
+
+    async function fetchFactFromAPI(){
+      const resp = await fetch(API_URL, {cache: 'no-store'});
+      if(!resp.ok) throw new Error('API error: ' + resp.status);
+      const j = await resp.json();
+      // API returns {text,source_url,source}
+      return {text: j.text || j, source: j.source || j.source_url || 'uselessfacts.jsph.pl'};
+    }
+
+    async function getFact(){
+      // Try API unless user forced local
+      const useApi = sourceSelect.value === 'api';
+      fadeOut(factEl);
+      try {
+        let payload;
+        if(useApi){
+          payload = await fetchFactFromAPI();
+          lastSource = 'API';
+        } else {
+          payload = {text: randomFrom(LOCAL_FACTS), source: 'local'};
+          lastSource = 'local';
+        }
+        lastFact = payload.text;
+        displayFact(payload.text, payload.source || lastSource);
+      } catch(err){
+        // fallback to local
+        displayFact(randomFrom(LOCAL_FACTS), 'local (fallback)');
+        lastSource = 'local-fallback';
+        console.warn('Fact API failed, using local facts.', err);
+      } finally {
+        fadeIn(factEl);
+      }
+    }
+
+    function displayFact(text, source){
+      factEl.textContent = text;
+      metaEl.textContent = 'Source: ' + (source || 'unknown');
+    }
+
+    function copyFact(){
+      if(!lastFact) return;
+      navigator.clipboard?.writeText(lastFact).then(()=> {
+        copyBtn.textContent = 'Copied!';
+        setTimeout(()=> copyBtn.textContent = 'Copy', 1200);
+      }).catch(()=> {
+        copyBtn.textContent = 'Copy failed';
+        setTimeout(()=> copyBtn.textContent = 'Copy', 1200);
+      });
+    }
+
+    function shareFact(){
+      if(!lastFact) return;
+      if(navigator.share){
+        navigator.share({text: lastFact}).catch(()=>{/*ignore*/});
+      } else {
+        // fallback: open twitter compose
+        const url = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(lastFact);
+        window.open(url, '_blank', 'noopener');
+      }
+    }
+
+    function fadeOut(el){
+      el.style.opacity = 0; el.style.transform = 'translateY(6px)';
+    }
+    function fadeIn(el){
+      requestAnimationFrame(()=> {
+        el.style.opacity = 1; el.style.transform = 'translateY(0)';
+      });
+    }
+
+    function toggleAutoRotate(){
+      if(autoInterval){
+        clearInterval(autoInterval); autoInterval = null;
+        toggleAuto.textContent = 'Auto: Off';
+      } else {
+        autoInterval = setInterval(getFact, 5000);
+        toggleAuto.textContent = 'Auto: On';
+      }
+    }
+
+    // Event listeners
+    newBtn.addEventListener('click', getFact);
+    copyBtn.addEventListener('click', copyFact);
+    shareBtn.addEventListener('click', shareFact);
+    toggleAuto.addEventListener('click', toggleAutoRotate);
+
+    // Keyboard: space for new fact
+    window.addEventListener('keydown', (e)=> {
+      if(e.code === 'Space' && document.activeElement.tagName !== 'BUTTON' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'SELECT'){
+        e.preventDefault();
+        getFact();
+      }
+    });
+
+    // Start with one
+    getFact();
+  </script>
+</body>
+</html>
